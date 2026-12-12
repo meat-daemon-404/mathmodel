@@ -47,17 +47,29 @@ try:
 finally:
     providers.JET_HUB_KEY_FILE = _saved_keyfile
 
-# 2 -- blast_radius=container must NEVER touch the host interpreter.
-#      docker is absent on this machine, which is the interesting case: the
-#      switch must refuse rather than quietly run on the host anyway.
-k = Kernel(blast_radius="container", workspace=HERE)
-out = k.exec("print('RAN ON HOST')", timeout=20)
-if "RAN ON HOST" in out:
-    bad("container mode executed code on the host -- the switch is decorative")
-elif "docker is unavailable" in out or "aborted" in out:
-    ok("container mode refuses to run on host when docker is missing")
+# 2 -- a missing Docker must fail closed, even on Docker-enabled CI runners.
+# A constant print cannot tell the two runtimes apart: it runs in both.
+from unittest.mock import patch
+
+missing = Kernel(blast_radius="container", workspace=HERE)
+with patch.object(core.subprocess, "run", side_effect=FileNotFoundError("docker")) as probe:
+    out = missing.exec("print(42)", timeout=20)
+if (probe.call_count == 1 and probe.call_args.args[0] == ["docker", "version"]
+        and out.startswith("[aborted]") and "docker is unavailable" in out
+        and missing.proc is None):
+    ok("missing Docker refuses to run on host")
 else:
-    ok(f"container mode did not run on host ({out[:40]!r})")
+    bad("missing Docker must stop after the availability check")
+
+# Keep the real integration check when Docker is available. The workspace
+# is mounted at /work; host Python would see the runner's checkout instead.
+k = Kernel(blast_radius="container", workspace=HERE)
+if k._docker_ok():
+    out = k.exec("import os; print(os.getcwd())", timeout=90)
+    if out.splitlines()[:1] == ["/work"] and k.proc is None:
+        ok("container mode ran in the mounted workspace")
+    else:
+        bad("container mode did not run in the expected workspace")
 
 # and host mode must still run, so the refusal above is containment not breakage
 kh = Kernel(blast_radius="host")
