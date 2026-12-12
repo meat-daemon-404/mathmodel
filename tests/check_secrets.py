@@ -85,6 +85,32 @@ SELFTEST_FIXTURES += [
 ]
 
 
+PUBLIC_REPO = "https://github.com/meat-daemon-404/mathmodel"
+
+
+def is_project_owner(path, line, match):
+    """Recognize the public project identifier, never a whole line or file."""
+    owner, repo = PUBLIC_REPO.split("/")[-2:]
+    if match.group(0) != owner:
+        return False
+    if path == "tests/check_secrets.py":
+        return line == f'PUBLIC_REPO = "{PUBLIC_REPO}"'
+    if path == "pyproject.toml" and line.strip() == f'{{ name = "{owner}" }}':
+        return True
+    if path == "CHANGELOG.md":
+        return (line[:match.start()].endswith("(`")
+                and line[match.end():].startswith(f"/{repo}`)"))
+    if path not in ("README.md", "README.zh-CN.md", "SECURITY.md", "pyproject.toml"):
+        return False
+    start = match.start() - len("https://github.com/")
+    if start < 0 or (start and line[start - 1] not in ' (`"'):
+        return False
+    if not line.startswith(PUBLIC_REPO, start):
+        return False
+    tail = line[start + len(PUBLIC_REPO):]
+    return tail in ("", ".git", '.git"') or tail.startswith(("/", ")", '"', "`"))
+
+
 def selftest():
     """Prove the patterns fire, and that clean lines do not. A gate that always
     prints 0 is theatre."""
@@ -116,6 +142,28 @@ def selftest():
     print("  ok   benign lines do not trip it")
 
     # The waiver is only defensible if it demonstrably cannot mute a real secret.
+    # The public slug resembles a hostname. A second match on the same
+    # line, another repo, or a host outside the metadata must still fire.
+    owner = PUBLIC_REPO.split("/")[-2]
+    project_examples = [
+        ("README.md", f"[home]({PUBLIC_REPO})", [True]),
+        ("README.md", f"{PUBLIC_REPO} {owner}", [False, False]),
+        ("README.md", f"[home]({PUBLIC_REPO}) host={owner}", [True, False]),
+        ("README.md", PUBLIC_REPO + "-other", [False]),
+        ("README.md", PUBLIC_REPO + "/" + owner, [True, False]),
+        ("engine/core.py", PUBLIC_REPO, [False]),
+        ("pyproject.toml", f'  {{ name = "{owner}" }}', [True]),
+        ("pyproject.toml", f'host = "{owner}"', [False]),
+        ("CHANGELOG.md", f"(`{owner}/mathmodel`)", [True]),
+        ("CHANGELOG.md", f"(`{owner}/another`)", [False]),
+    ]
+    for path, line, expected in project_examples:
+        found = [is_project_owner(path, line, m)
+                 for m in re.finditer(WHO["machine hostname shape"], line, re.I)]
+        if found != expected:
+            print(f"  FAIL public project identity context: {path} {expected}")
+            bad += 1
+
     # Assert the negative, or "derived, not listed" is just a comment.
     real_looking = "ghp_" + "R" * 36                      # not any fixture's substring
     cases = [
@@ -230,6 +278,8 @@ for origin, path, text in targets:
                 print(f"  CRED {label}: {origin}:{path}:{line_no}: {m.group(0)[:52]!r}")
         for label, pat in WHO.items():
             for m in re.finditer(pat, line, re.I):
+                if label == "machine hostname shape" and is_project_owner(path, line, m):
+                    continue
                 if waivable(origin, path, m.group(0)):
                     waived += 1
                     continue
