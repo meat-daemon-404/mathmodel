@@ -96,6 +96,33 @@ check("mixed problem respects integer column", mixed["x"], [1, 1])
 eq = tm.solve_lp_max([2], [[1]], [5], Aeq=[[1]], beq=[3])
 check("max equality price sign", eq["eq_marginals"], [2])
 
+print("\nZero-or-interval variables")
+# The five feasible points are (0, 2..4) and (2, 2..3). Passing 2.25
+# straight through presolve can give the feasible but suboptimal (0, 4).
+semi = tm.solve_lp([-1, -1], [[4, 1]], [11], bounds=[(2, 2.25), (2, 4)], integrality=[3, 1])
+check("semi-integer optimum", semi["x"], [2, 3])
+check("semi-integer objective", semi["fun"], -5)
+check("empty active integer interval still allows zero",
+      tm.solve_lp([-1], bounds=(1.2, 1.8), integrality=3)["x"], [0])
+check("only zero cannot meet a positive equality",
+      tm.solve_lp([1], Aeq=[[1]], beq=[1], bounds=(1.2, 1.8), integrality=3)["ok"], False)
+check("signed semi-integer interval containing zero",
+      tm.solve_lp([1], bounds=(-2.4, 1.3), integrality=3)["x"], [-2])
+check("zero and consecutive negative integers form an ordinary interval",
+      tm.solve_lp([1], [[-1]], [200000], bounds=(None, -1), integrality=3)["x"], [-200000])
+check("zero remains available next to a positive integer interval",
+      tm.solve_lp([1], bounds=(1, None), integrality=3)["x"], [0])
+check("semi-continuous keeps fractional endpoints",
+      tm.solve_lp([1], bounds=(-2.4, -1.3), integrality=2)["x"], [-2.4])
+check("negative semi-continuous interval keeps the gap to zero",
+      tm.solve_lp([1], [[-1]], [1], bounds=(-2.4, -1.3), integrality=2)["x"], [0])
+from scipy.sparse import csr_matrix
+signed = tm.solve_lp([1, -1], csr_matrix([[-4, 1]]), [11],
+                     Aeq=csr_matrix([[1, 1]]), beq=[1],
+                     bounds=[(-2.25, -2), (0, 4)], integrality=[3, 1])
+check("reflected sparse inequalities and equality", signed["x"], [-2, 3])
+check("reflected objective and slack", [signed["fun"], *signed["slack"]], [-5, 0])
+
 # ---------------------------------------------------------------- shadow trap
 print("\nShadow-price scope (the classic report error)")
 sp = tm.shadow_price_analysis(PROFIT, A, B, row=0, delta=10)

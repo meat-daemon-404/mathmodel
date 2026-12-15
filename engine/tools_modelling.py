@@ -79,28 +79,60 @@ def solve_lp(c, A=None, b=None, Aeq=None, beq=None, bounds=None, integrality=Non
     # Tighten finite bounds before presolve. Some versions of HiGHS can
     # report a fractional *or suboptimal* solution with fractional bounds
     # on integer columns. Continuous columns must keep their exact bounds.
+    solver_modes = modes.copy()
+    signs = [1] * n
     for i, mode in enumerate(modes):
-        if mode != 1:
+        if mode == 0:
             continue
         lo, hi = bounds[i]
-        if lo is not None and math.isfinite(lo):
-            lo = math.ceil(lo)
-        if hi is not None and math.isfinite(hi):
-            hi = math.floor(hi)
+        if mode in (1, 3):
+            if lo is not None and math.isfinite(lo):
+                lo = math.ceil(lo)
+            if hi is not None and math.isfinite(hi):
+                hi = math.floor(hi)
         if lo is not None and hi is not None and lo > hi:
-            return {"ok": False, "why": f"var {i} has no integer in its bounds"}
+            if mode == 1:
+                return {"ok": False, "why": f"var {i} has no integer in its bounds"}
+            lo = hi = 0  # Empty active interval: a semi-variable can still be zero.
+        if mode in (2, 3):
+            # Domain = {0} union the active interval. HiGHS requires a
+            # nonnegative semi-variable. At integer endpoints +/-1 the
+            # union is still consecutive, even if zero wasn't in the box.
+            adjacent = 1 if mode == 3 else 0
+            if (lo is None or lo <= adjacent) and (hi is None or hi >= -adjacent):
+                solver_modes[i] = mode - 2
+                lo = None if lo is None else min(lo, 0)
+                hi = None if hi is None else max(hi, 0)
+            elif hi is not None and hi < 0:
+                # Reflect the entire column without filling the gap to zero.
+                lo, hi = -hi, None if lo is None else -lo
+                signs[i] = -1
         bounds[i] = (lo, hi)
 
     try:
         from scipy.optimize import linprog
+        if -1 in signs:
+            import numpy as np
+            from scipy.sparse import issparse
+
+            def reflect(matrix):
+                if matrix is None:
+                    return None
+                if issparse(matrix):
+                    return matrix.multiply(signs)
+                return np.asarray(matrix, dtype=float) * signs
+
+            c = np.asarray(c, dtype=float).reshape(-1) * signs
+            A, Aeq = reflect(A), reflect(Aeq)
         res = linprog(c, A_ub=A, b_ub=b, A_eq=Aeq, b_eq=beq,
-                      bounds=bounds, method="highs", integrality=modes if discrete else None)
+                      bounds=bounds, method="highs", integrality=solver_modes if discrete else None)
         if not res.success:
             return {"ok": False, "why": res.message, "status": res.status}
+        solution = res.x * signs if -1 in signs else res.x
         if discrete and any(mode in (1, 3) and abs(x - round(x)) > 1e-6
-                            for mode, x in zip(modes, res.x)):
+                            for mode, x in zip(modes, solution)):
             return {"ok": False, "why": "solver returned a non-integral solution"}
-        out = {"ok": True, "x": list(res.x), "fun": res.fun, "solver": "scipy.highs"}
+        out = {"ok": True, "x": list(solution), "fun": res.fun, "solver": "scipy.highs"}
         # scipy keeps duals nested per constraint block, NOT on the result root.
         # Reading res.marginals silently yields nothing and the shadow-price
         # question then gets answered by re-solving -- so read the right field.
