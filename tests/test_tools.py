@@ -81,6 +81,48 @@ ms = tm.solve_lp([-3, -4], A, B)
 check("simplex min fun", mn["fun"], ms["fun"])
 check("simplex min marginals sign-match", mn["marginals"], ms["marginals"])
 
+print("\nInteger and equality constraints")
+ip = tm.solve_lp([-1], [[2]], [3], bounds=[(0, 2)], integrality=[1])
+check("integrality is not silently relaxed", ip["x"], [1])
+check("integer optimum", ip["fun"], -1)
+check("no LP prices on integer solutions", "marginals" in ip, False)
+ip = tm.solve_lp([-1], [[1], [-1]], [1, 0], bounds=[(-4.25, .5)], integrality=1)
+check("fractional upper bound is not an integer optimum", ip["x"], [0])
+ip = tm.solve_lp([3, 2], [[-1, -1], [3, 3]], [2, 3], bounds=[(-1.25, 3.5), (-1.25, 2.5)], integrality=1)
+check("fractional box keeps the best feasible corner", ip["fun"], -5)
+check("integer box contains no integer", tm.solve_lp([1], bounds=(.2, .9), integrality=1)["ok"], False)
+mixed = tm.solve_lp([-2, -1], [[1, 1]], [2], bounds=[(0, 1.5), (0, 1.5)], integrality=[1, 0])
+check("mixed problem respects integer column", mixed["x"], [1, 1])
+eq = tm.solve_lp_max([2], [[1]], [5], Aeq=[[1]], beq=[3])
+check("max equality price sign", eq["eq_marginals"], [2])
+
+print("\nZero-or-interval variables")
+# The five feasible points are (0, 2..4) and (2, 2..3). Passing 2.25
+# straight through presolve can give the feasible but suboptimal (0, 4).
+semi = tm.solve_lp([-1, -1], [[4, 1]], [11], bounds=[(2, 2.25), (2, 4)], integrality=[3, 1])
+check("semi-integer optimum", semi["x"], [2, 3])
+check("semi-integer objective", semi["fun"], -5)
+check("empty active integer interval still allows zero",
+      tm.solve_lp([-1], bounds=(1.2, 1.8), integrality=3)["x"], [0])
+check("only zero cannot meet a positive equality",
+      tm.solve_lp([1], Aeq=[[1]], beq=[1], bounds=(1.2, 1.8), integrality=3)["ok"], False)
+check("signed semi-integer interval containing zero",
+      tm.solve_lp([1], bounds=(-2.4, 1.3), integrality=3)["x"], [-2])
+check("zero and consecutive negative integers form an ordinary interval",
+      tm.solve_lp([1], [[-1]], [200000], bounds=(None, -1), integrality=3)["x"], [-200000])
+check("zero remains available next to a positive integer interval",
+      tm.solve_lp([1], bounds=(1, None), integrality=3)["x"], [0])
+check("semi-continuous keeps fractional endpoints",
+      tm.solve_lp([1], bounds=(-2.4, -1.3), integrality=2)["x"], [-2.4])
+check("negative semi-continuous interval keeps the gap to zero",
+      tm.solve_lp([1], [[-1]], [1], bounds=(-2.4, -1.3), integrality=2)["x"], [0])
+from scipy.sparse import csr_matrix
+signed = tm.solve_lp([1, -1], csr_matrix([[-4, 1]]), [11],
+                     Aeq=csr_matrix([[1, 1]]), beq=[1],
+                     bounds=[(-2.25, -2), (0, 4)], integrality=[3, 1])
+check("reflected sparse inequalities and equality", signed["x"], [-2, 3])
+check("reflected objective and slack", [signed["fun"], *signed["slack"]], [-5, 0])
+
 # ---------------------------------------------------------------- shadow trap
 print("\nShadow-price scope (the classic report error)")
 sp = tm.shadow_price_analysis(PROFIT, A, B, row=0, delta=10)
@@ -99,6 +141,12 @@ check("delta 3 naive ok", sp2["naive_product_is_wrong"], False)
 # ---------------------------------------------------------------- numerics
 print("\nNumerics")
 check("bisect", tm.bisect(lambda x: x ** 2 - 2, 1, 2)["root"], 2 ** 0.5)
+check("bisect left endpoint", tm.bisect(lambda x: x, 0, 1)["root"], 0)
+check("bisect right endpoint", tm.bisect(lambda x: x, -1, 0)["iters"], 0)
+check("bisect reversed bracket", tm.bisect(lambda x: x - .2, 1, 0)["root"], .2)
+check("bisect cap is not convergence", tm.bisect(lambda x: x*x - 2, 1, 2, iters=1)["ok"], False)
+check("bisect rejects NaN", tm.bisect(lambda x: x if x else float("nan"), -1, 1)["ok"], False)
+check("bisect sign underflow", tm.bisect(lambda x: 1e-200, -1, 1)["ok"], False)
 check("newton", tm.newton(lambda x: x ** 2 - 2, lambda x: 2 * x, 1.0)["root"], 2 ** 0.5)
 traj = tm.rk4(lambda t, y: [-y[0]], [1.0], 0, 1, n=200)
 check("rk4 exp decay", traj[-1][1][0], 2.718281828 ** -1, 1e-4)
