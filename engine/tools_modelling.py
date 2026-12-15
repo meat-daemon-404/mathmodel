@@ -48,33 +48,100 @@ def _scrub(obj):
 def solve_lp(c, A=None, b=None, Aeq=None, beq=None, bounds=None, integrality=None):
     """max or min a linear objective under linear constraints.
 
-    Signature follows scipy (it MINIMISES). To MAXIMISE profit, pass
-    negated coefficients and call ``solve_lp_max`` instead -- that one does the
-    negation and the sign flip for you, which is where LP reports usually go
-    wrong.
-
-    Returns the primal solution AND ``marginals`` (dual values = shadow prices)
-    for every <= row. The marginals are the whole point of a sensitivity
-    question; scipy computes them, so we surface them rather than making the
-    caller re-solve.
+    Signature follows scipy (it MINIMISES). To MAXIMISE profit, pass the
+    original profit coefficients to ``solve_lp_max``. Only continuous LPs
+    report marginals: integer optima have no ordinary LP shadow prices.
+    Without scipy, support only small, explicitly bounded all-integer boxes
+    and standard-form continuous LPs; never silently relax a constraint.
     """
     n = len(c)
+    if integrality is None:
+        modes = [0] * n
+    else:
+        try:
+            modes = list(integrality)
+        except TypeError:
+            modes = [integrality]
+        if len(modes) == 1:
+            modes *= n
+        if len(modes) != n or any(v not in (0, 1, 2, 3) for v in modes):
+            return {"ok": False, "why": "invalid integrality codes or length"}
+    discrete = any(modes)
+    # Mirror scipy's single bound pair / per-variable pairs convention.
+    bounds = [(0, None)] if bounds is None else list(bounds)
+    if len(bounds) == 2 and not hasattr(bounds[0], "__iter__"):
+        bounds = [bounds]
+    if len(bounds) == 1:
+        bounds *= n
+    if len(bounds) != n or any(not hasattr(pair, "__len__") or len(pair) != 2 for pair in bounds):
+        return {"ok": False, "why": "expected one bound pair per variable"}
+
+    # Tighten finite bounds before presolve. Some versions of HiGHS can
+    # report a fractional *or suboptimal* solution with fractional bounds
+    # on integer columns. Continuous columns must keep their exact bounds.
+    solver_modes = modes.copy()
+    signs = [1] * n
+    for i, mode in enumerate(modes):
+        if mode == 0:
+            continue
+        lo, hi = bounds[i]
+        if mode in (1, 3):
+            if lo is not None and math.isfinite(lo):
+                lo = math.ceil(lo)
+            if hi is not None and math.isfinite(hi):
+                hi = math.floor(hi)
+        if lo is not None and hi is not None and lo > hi:
+            if mode == 1:
+                return {"ok": False, "why": f"var {i} has no integer in its bounds"}
+            lo = hi = 0  # Empty active interval: a semi-variable can still be zero.
+        if mode in (2, 3):
+            # Domain = {0} union the active interval. HiGHS requires a
+            # nonnegative semi-variable. At integer endpoints +/-1 the
+            # union is still consecutive, even if zero wasn't in the box.
+            adjacent = 1 if mode == 3 else 0
+            if (lo is None or lo <= adjacent) and (hi is None or hi >= -adjacent):
+                solver_modes[i] = mode - 2
+                lo = None if lo is None else min(lo, 0)
+                hi = None if hi is None else max(hi, 0)
+            elif hi is not None and hi < 0:
+                # Reflect the entire column without filling the gap to zero.
+                lo, hi = -hi, None if lo is None else -lo
+                signs[i] = -1
+        bounds[i] = (lo, hi)
+
     try:
         from scipy.optimize import linprog
+        if -1 in signs:
+            import numpy as np
+            from scipy.sparse import issparse
+
+            def reflect(matrix):
+                if matrix is None:
+                    return None
+                if issparse(matrix):
+                    return matrix.multiply(signs)
+                return np.asarray(matrix, dtype=float) * signs
+
+            c = np.asarray(c, dtype=float).reshape(-1) * signs
+            A, Aeq = reflect(A), reflect(Aeq)
         res = linprog(c, A_ub=A, b_ub=b, A_eq=Aeq, b_eq=beq,
-                      bounds=bounds or [(0, None)] * n, method="highs")
+                      bounds=bounds, method="highs", integrality=solver_modes if discrete else None)
         if not res.success:
             return {"ok": False, "why": res.message, "status": res.status}
-        out = {"ok": True, "x": list(res.x), "fun": res.fun, "solver": "scipy.highs"}
+        solution = res.x * signs if -1 in signs else res.x
+        if discrete and any(mode in (1, 3) and abs(x - round(x)) > 1e-6
+                            for mode, x in zip(modes, solution)):
+            return {"ok": False, "why": "solver returned a non-integral solution"}
+        out = {"ok": True, "x": list(solution), "fun": res.fun, "solver": "scipy.highs"}
         # scipy keeps duals nested per constraint block, NOT on the result root.
         # Reading res.marginals silently yields nothing and the shadow-price
         # question then gets answered by re-solving -- so read the right field.
         ineq = getattr(res, "ineqlin", None)
-        if ineq is not None and len(getattr(ineq, "marginals", [])):
+        if not discrete and ineq is not None and len(getattr(ineq, "marginals", [])):
             out["marginals"] = list(ineq.marginals)     # dual of each A row (min form)
             out["marginal_rows"] = list(range(len(ineq.marginals)))
         eq = getattr(res, "eqlin", None)
-        if eq is not None and len(getattr(eq, "marginals", [])):
+        if not discrete and eq is not None and len(getattr(eq, "marginals", [])):
             out["eq_marginals"] = list(eq.marginals)
         if getattr(res, "slack", None) is not None:
             out["slack"] = list(ineq.residual) if ineq is not None else list(res.slack)
@@ -82,13 +149,20 @@ def solve_lp(c, A=None, b=None, Aeq=None, beq=None, bounds=None, integrality=Non
     except ImportError:
         pass
 
-    if integrality and all(integrality):
+    A, b, Aeq, beq = ([] if v is None else list(v) for v in (A, b, Aeq, beq))
+    if len(A) != len(b) or len(Aeq) != len(beq) or any(len(row) != n for row in A + Aeq):
+        return {"ok": False, "why": "constraint dimensions do not match"}
+    if discrete:
+        if not all(v == 1 for v in modes):
+            return {"ok": False, "why": "mixed or semi-variable constraints need scipy"}
         return _bnb_small(c, A, b, Aeq, beq, bounds, n)
+    if Aeq:
+        return {"ok": False, "why": "equality constraints need scipy for continuous LPs"}
 
     # No scipy: real simplex, so the agent still ships an optimum AND the
     # shadow prices instead of refusing on the machine that has neither.
     try:
-        r = _simplex_max(_neg(c), A, b, bounds or [(0, None)] * n)
+        r = _simplex_max(_neg(c), A, b, bounds)
     except _LPInfeasible as e:
         return {"ok": False, "why": str(e), "solver": "simplex"}
     # _simplex_max reports duals of the MAX problem it solved; this function's
@@ -113,13 +187,14 @@ def solve_lp_max(profit, A, b, Aeq=None, beq=None, bounds=None):
     the classic report error. Use ``shadow_price_analysis``, which re-solves and
     reports the range over which the marginal actually holds.
     """
-    n = len(profit)
-    r = solve_lp(_neg(profit), A, b, Aeq, beq, bounds or [(0, None)] * n)
+    r = solve_lp(_neg(profit), A, b, Aeq, beq, bounds)
     if not r.get("ok"):
         return r
     r["max_objective"] = -r["fun"]
     if "marginals" in r:
         r["marginals"] = [-m for m in r["marginals"]]   # price of relaxing <= row
+    if "eq_marginals" in r:
+        r["eq_marginals"] = [-m for m in r["eq_marginals"]]
     del r["fun"]
     return r
 
@@ -139,10 +214,8 @@ def _simplex_max(c, A, b, bounds):
     variables (i.e. almost every competition LP) and raises otherwise instead of
     silently returning something wrong.
     """
-    if bounds and any((lo not in (0, None) and lo != 0) or hi is not None
-                      for lo, hi in bounds):
-        raise _LPInfeasible("pure simplex here covers x>=0 with finite-upper "
-                            "bounds unsupported; install scipy")
+    if any(lo != 0 or hi is not None for lo, hi in bounds):
+        raise _LPInfeasible("pure simplex needs bounds (0, None); install scipy")
     m, n = len(A), len(c)
     if any(bi < 0 for bi in b):
         raise _LPInfeasible("negative rhs; needs two-phase, install scipy")
@@ -183,10 +256,12 @@ def _bnb_small(c, A, b, Aeq, beq, bounds, n, cap=200000):
     is small enough to enumerate. Marks the result as enumerated, not solved."""
     grids = []
     for i in range(n):
-        lo, hi = (bounds[i] if bounds else (0, 10))
-        if lo is None or hi is None or hi - lo > 30:
+        lo, hi = bounds[i]
+        if lo is None or hi is None or not (math.isfinite(lo) and math.isfinite(hi)):
+            return {"ok": False, "why": f"var {i} needs finite bounds to enumerate"}
+        if hi - lo > 30:
             return {"ok": False, "why": f"var {i} range too wide to enumerate"}
-        grids.append(range(int(lo), int(hi) + 1))
+        grids.append(range(lo, hi + 1))
     best = None
     seen = 0
     import itertools
@@ -225,19 +300,28 @@ def newton(f, df, x0, tol=1e-12, iters=100):
 
 
 def bisect(f, a, b, tol=1e-12, iters=200):
+    if not (math.isfinite(a) and math.isfinite(b) and math.isfinite(tol) and tol > 0):
+        return {"ok": False, "why": "need finite endpoints and a positive finite tolerance"}
     fa, fb = f(a), f(b)
-    if fa * fb > 0:
+    if fa == 0 or fb == 0:
+        return {"ok": True, "root": a if fa == 0 else b, "iters": 0}
+    if not (math.isfinite(fa) and math.isfinite(fb)):
+        return {"ok": False, "why": "non-finite function value at endpoint"}
+    # Compare signs directly: multiplying tiny values can underflow to zero.
+    if (fa < 0) == (fb < 0):
         return {"ok": False, "why": f"no sign change: f({a})={fa}, f({b})={fb}"}
     for i in range(iters):
-        m = (a + b) / 2
+        m = a / 2 + b / 2
         fm = f(m)
-        if abs(fm) < tol or (b - a) / 2 < tol:
+        if not math.isfinite(fm):
+            return {"ok": False, "why": "non-finite function value", "last": m}
+        if abs(fm) < tol or abs(b / 2 - a / 2) < tol:
             return {"ok": True, "root": m, "iters": i + 1}
-        if fa * fm < 0:
-            b, fb = m, fm
+        if (fa < 0) != (fm < 0):
+            b = m
         else:
             a, fa = m, fm
-    return {"ok": True, "root": (a + b) / 2, "iters": iters}
+    return {"ok": False, "why": "did not converge", "last": a / 2 + b / 2, "iters": iters}
 
 
 def rk4(f, y0, t0, t1, n=1000):

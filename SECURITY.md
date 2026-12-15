@@ -8,7 +8,7 @@
 - **Tracked + Untracked Coverage**: Worktree mode scans `git ls-files --cached --others --exclude-standard`, catching untracked files before they are staged.
 - **Covered Signatures**:
   - API keys, bearer tokens, and private key PEM blocks (`PRIVATE KEY`)
-  - POSIX and Windows local user paths (`/Users/<name>`, `C:\Users\<name>`)
+  - POSIX and Windows local user paths (for example, expanded home directories under `$HOME` or `%USERPROFILE%`)
   - Machine hostname shapes (`\b[a-z]+-[a-z]+-\d{2,}\b`)
 
 ## 2. Running the Gate Locally
