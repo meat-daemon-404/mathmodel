@@ -176,6 +176,25 @@ for stat in (tm.pearson, tm.ols):
     check(f"{name} iterator pairs", stat(iter([1, 2, 3]), iter([2, 4, 6])),
           stat([1, 2, 3], [2, 4, 6]))
 
+    # Equal lengths are necessary but not sufficient: one non-finite
+    # observation must not produce a successful result full of NaNs.
+    bad_sample = {"ok": False, "why": "x and y observations must be finite"}
+    for invalid in ("nan", "inf", "-inf"):
+        bad = [2, float(invalid), 6, 8]
+        check(f"{name} rejects x {invalid}", stat(bad, [1, 2, 3, 4]), bad_sample)
+        check(f"{name} rejects y {invalid} in iterator",
+              stat([1, 2, 3, 4], iter(bad)), bad_sample)
+    check(f"{name} rejects opposing infinities",
+          stat([float("inf"), -float("inf")], [1, 2]), bad_sample)
+    check(f"{name} retains shape precedence for non-finite input",
+          stat([float("nan"), 2], [1]),
+          {"ok": False, "why": "expected non-empty x and y of equal length"})
+
+# A perfect correlation still has an infinite t statistic. The new check
+# applies to observations, not to legitimate outputs.
+check("perfect Pearson t remains infinite",
+      tm.pearson([1, 2, 3, 4], [2, 4, 6, 8])["t"] == float("inf"), True)
+
 print("\nDegenerate inputs must degrade, not crash")
 check("describe empty", tm.describe([])["n"], 0)
 check("ols no variance", tm.ols([1, 1, 1], [1, 2, 3])["ok"], False)

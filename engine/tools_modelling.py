@@ -11,6 +11,7 @@ import json
 import math
 import os
 import statistics
+from numbers import Real
 
 
 # ---------------- linear / integer programming ----------------
@@ -384,11 +385,27 @@ def _repeatable_sample(values):
     return values
 
 
+def _has_nonfinite_observations(values):
+    try:
+        # A fast pass for ordinary finite data without importing numpy.
+        if all(map(math.isfinite, values)):
+            return False
+    except (TypeError, ValueError, OverflowError):
+        pass
+    # Check in the original precision: float conversion can overflow for
+    # finite extended-precision reals. Leave unsupported types to the existing
+    # arithmetic rather than misclassifying them as NaN or infinity.
+    return any(isinstance(value, Real) and not -math.inf < value < math.inf
+               for value in values)
+
+
 def pearson(xs, ys):
     xs, ys = _repeatable_sample(xs), _repeatable_sample(ys)
     n = len(xs)
     if n == 0 or n != len(ys):
         return {"ok": False, "why": "expected non-empty x and y of equal length"}
+    if _has_nonfinite_observations(xs) or _has_nonfinite_observations(ys):
+        return {"ok": False, "why": "x and y observations must be finite"}
     mx, my = statistics.fmean(xs), statistics.fmean(ys)
     num = sum((a - mx) * (b - my) for a, b in zip(xs, ys))
     den = math.sqrt(sum((a - mx) ** 2 for a in xs) * sum((b - my) ** 2 for b in ys))
@@ -407,6 +424,8 @@ def ols(xs, ys):
     n = len(xs)
     if n == 0 or n != len(ys):
         return {"ok": False, "why": "expected non-empty x and y of equal length"}
+    if _has_nonfinite_observations(xs) or _has_nonfinite_observations(ys):
+        return {"ok": False, "why": "x and y observations must be finite"}
     mx, my = statistics.fmean(xs), statistics.fmean(ys)
     sxx = sum((a - mx) ** 2 for a in xs)
     sxy = sum((a - mx) * (b - my) for a, b in zip(xs, ys))
