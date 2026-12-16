@@ -376,8 +376,19 @@ def _skew(xs):
     return (n / ((n - 1) * (n - 2))) * sum(((x - m) / s) ** 3 for x in xs)
 
 
+def _repeatable_sample(values):
+    # The mean, centered sums and residuals must see the same observations.
+    # Keep ordinary sequences and arrays in place; snapshot one-shot inputs.
+    if not hasattr(values, "__len__") or iter(values) is values:
+        return tuple(values)
+    return values
+
+
 def pearson(xs, ys):
+    xs, ys = _repeatable_sample(xs), _repeatable_sample(ys)
     n = len(xs)
+    if n == 0 or n != len(ys):
+        return {"ok": False, "why": "expected non-empty x and y of equal length"}
     mx, my = statistics.fmean(xs), statistics.fmean(ys)
     num = sum((a - mx) * (b - my) for a, b in zip(xs, ys))
     den = math.sqrt(sum((a - mx) ** 2 for a in xs) * sum((b - my) ** 2 for b in ys))
@@ -392,7 +403,10 @@ def pearson(xs, ys):
 
 def ols(xs, ys):
     """Simple least squares with the residuals the report needs."""
+    xs, ys = _repeatable_sample(xs), _repeatable_sample(ys)
     n = len(xs)
+    if n == 0 or n != len(ys):
+        return {"ok": False, "why": "expected non-empty x and y of equal length"}
     mx, my = statistics.fmean(xs), statistics.fmean(ys)
     sxx = sum((a - mx) ** 2 for a in xs)
     sxy = sum((a - mx) * (b - my) for a, b in zip(xs, ys))

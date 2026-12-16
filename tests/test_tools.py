@@ -164,6 +164,18 @@ check("ols slope", o["slope"], 2.0)
 check("ols r2", o["r2"], 1.0)
 check("pearson", tm.pearson([1, 2, 3], [1, 2, 3])["r"], 1.0)
 
+# A truncated zip combined with full-series means can give plausible but
+# invalid coefficients. A one-shot iterator must survive all passes too.
+for stat in (tm.pearson, tm.ols):
+    name = stat.__name__
+    for xs, ys in (([1, 2, 3], [2, 4]), ([1, 2], [2, 4, 6]), ([], [])):
+        result = stat(xs, ys)
+        check(f"{name} rejects lengths {len(xs)}/{len(ys)}",
+              result.get("ok") is False and bool(result.get("why")), True)
+    check(f"{name} rejects one pair", stat([1], [2])["ok"], False)
+    check(f"{name} iterator pairs", stat(iter([1, 2, 3]), iter([2, 4, 6])),
+          stat([1, 2, 3], [2, 4, 6]))
+
 print("\nDegenerate inputs must degrade, not crash")
 check("describe empty", tm.describe([])["n"], 0)
 check("ols no variance", tm.ols([1, 1, 1], [1, 2, 3])["ok"], False)
