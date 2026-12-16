@@ -573,15 +573,32 @@ def plot(xs, ys, path="out/fig.png", title="", xlabel="x", ylabel="y", kind="lin
     """Write a real figure when matplotlib is installed; report honestly when not.
 
     Never silently returns nothing -- the caller gets the ASCII fallback text so
-    the number still reaches the report.
+    the number still reaches the report. Categorical bars use the same zero-based
+    positions as the PNG, with an ordered key for their labels.
     """
+    category_labels = []
+    # Restrict the categorical path to built-in sized sequences. The
+    # stdlib fallback also accepts streams; do not probe or size them.
+    if (kind == "bar" and type(xs) in (list, tuple) and type(ys) in (list, tuple)
+            and xs and all(isinstance(label, str) for label in xs)):
+        category_labels = list(xs)
+        if len(category_labels) != len(ys):
+            return {"ok": False, "why": "bar labels and values must have equal lengths"}
+
+    def render_ascii(values, heading):
+        coords = range(len(category_labels)) if category_labels else xs
+        chart = ascii_plot(coords, values, title=heading)
+        if category_labels:
+            chart += "\nCategories by x index: " + json.dumps(category_labels, ensure_ascii=False)
+        return chart
+
     try:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
     except ImportError:
         return {"ok": False, "why": "matplotlib not installed",
-                "ascii": ascii_plot(xs, ys, title=f"{title} [{xlabel} vs {ylabel}]")}
+                "ascii": render_ascii(ys, f"{title} [{xlabel} vs {ylabel}]")}
     fig, ax = plt.subplots(figsize=(6, 4), dpi=150)
     if kind == "bar":
         ax.bar(range(len(ys)), ys)
@@ -600,9 +617,9 @@ def plot(xs, ys, path="out/fig.png", title="", xlabel="x", ylabel="y", kind="lin
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
     fig.savefig(path)
     plt.close(fig)
-    return {"ok": True, "path": path,
-            "ascii": ascii_plot(xs, ys if all(isinstance(v, (int, float)) for v in ys)
-                                else range(len(ys)), title=title)}
+    values = (ys if category_labels or all(isinstance(v, (int, float)) for v in ys)
+              else range(len(ys)))
+    return {"ok": True, "path": path, "ascii": render_ascii(values, title)}
 
 
 def feval(expr, **vars):

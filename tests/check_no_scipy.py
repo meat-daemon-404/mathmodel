@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "engine"))
@@ -65,6 +66,28 @@ want("scope guard works without scipy",
 p = tm.plot([0, 1, 2, 3], [0, 1, 4, 9], path=os.path.join(HERE, "out", "no.png"))
 want("plot degrades to ASCII instead of crashing", p.get("ok") is False and bool(p.get("ascii")))
 want("ASCII chart has axes", p.get("ascii", "").count("|") > 8)
+with tempfile.TemporaryDirectory() as temp:
+    path = os.path.join(temp, "bar.png")
+    labels, values = ["北区", "South", "北区"], [8, 21, 14]
+    bar = tm.plot(labels, values, path=path, title="Counts", kind="bar")
+    want("categorical bar fallback still reports no PNG",
+         bar.get("ok") is False and bar.get("why") == "matplotlib not installed"
+         and not os.path.exists(path))
+    want("categorical bar fallback keeps the heights and ordered Unicode labels",
+         bar.get("ascii") == tm.ascii_plot(range(3), values, title="Counts [x vs y]")
+         + '\nCategories by x index: ["北区", "South", "北区"]')
+    mismatch = tm.plot(labels, values[:2], path=path, kind="bar")
+    want("categorical bar refuses an incomplete label/value pairing",
+         mismatch == {"ok": False, "why": "bar labels and values must have equal lengths"}
+         and not os.path.exists(path))
+    def values_until_exhausted_x():
+        yield from values
+        raise AssertionError("fallback pulled y after x ended")
+    streamed = tm.plot(iter([0, 1, 2]), values_until_exhausted_x(), path=path,
+                       title="Stream", kind="bar")
+    want("numeric iterator fallback does not pull extra values",
+         streamed.get("ascii") == tm.ascii_plot([0, 1, 2], values, title="Stream [x vs y]")
+         and not os.path.exists(path))
 
 want("describe works stdlib-only", tm.describe([1, 2, 3, 4])["iqr"] == 1.5)
 want("rk4 works stdlib-only", abs(tm.rk4(lambda t, y: [-y[0]], [1.0], 0, 1, 100)[-1][1][0] - 0.3678794) < 1e-4)
