@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 
 # Explicit and OS-correct: the earlier one-liner keyed on "/" and so did nothing
 # on Windows, where __file__ uses backslashes -- it only ever worked because the
@@ -207,6 +208,16 @@ p = tm.plot([0, 1, 2, 3], [0, 1, 4, 9], path=os.path.join(OUT_DIR, "fig.png"))
 check("plot wrote a real png", os.path.exists(os.path.join(OUT_DIR, "fig.png")), True)
 check("plot returned ascii fallback", bool(p["ascii"]), True)
 check("ascii plot has rows", p["ascii"].count("\n") >= 8, True)
+with tempfile.TemporaryDirectory() as temp:
+    path = os.path.join(temp, "bar.png")
+    labels, values = ("Région A", "Group B", "Région A"), [8, 21, 14]
+    bar = tm.plot(labels, values, path=path, title="Counts", kind="bar")
+    check("categorical bar returns success after saving PNG",
+          bar.get("ok") and os.path.isfile(path), True)
+    check("categorical bar ASCII uses the real heights and maps labels in order",
+          bar["ascii"],
+          tm.ascii_plot(range(3), values, title="Counts")
+          + '\nCategories by x index: ["Région A", "Group B", "Région A"]')
 
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
