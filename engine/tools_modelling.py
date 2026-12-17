@@ -11,6 +11,7 @@ import json
 import math
 import os
 import statistics
+from itertools import islice
 from numbers import Real
 
 
@@ -326,14 +327,31 @@ def bisect(f, a, b, tol=1e-12, iters=200):
 
 
 def rk4(f, y0, t0, t1, n=1000):
+    """Integrate with one derivative per state component at every stage.
+
+    f(t, y) must leave y unchanged. A wrong derivative length raises ValueError
+    rather than silently dropping state variables from the trajectory.
+    """
     h = (t1 - t0) / n
     t, y = t0, list(y0) if isinstance(y0, (list, tuple)) else [y0]
+    size = len(y)
+
+    def slope(time, state, stage):
+        values = f(time, state)
+        # Snapshot each stage: a callback can return a generator or reuse
+        # its output buffer. One extra item suffices to detect excess data.
+        if type(values) is not list and type(values) is not tuple:
+            values = tuple(islice(values, size + 1))
+        if len(values) != size:
+            raise ValueError(f"rk4 {stage}: derivative must have length {size}")
+        return tuple(values)
+
     traj = [(t, list(y))]
     for _ in range(n):
-        k1 = f(t, y)
-        k2 = f(t + h / 2, [a + h * b / 2 for a, b in zip(y, k1)])
-        k3 = f(t + h / 2, [a + h * b / 2 for a, b in zip(y, k2)])
-        k4 = f(t + h, [a + h * b for a, b in zip(y, k3)])
+        k1 = slope(t, y, "k1")
+        k2 = slope(t + h / 2, [a + h * b / 2 for a, b in zip(y, k1)], "k2")
+        k3 = slope(t + h / 2, [a + h * b / 2 for a, b in zip(y, k2)], "k3")
+        k4 = slope(t + h, [a + h * b for a, b in zip(y, k3)], "k4")
         y = [a + h * (b + 2 * c + 2 * d + e) / 6
              for a, b, c, d, e in zip(y, k1, k2, k3, k4)]
         t += h
