@@ -41,6 +41,31 @@ python tests/check_no_scipy.py
 python tests/check_secrets.py
 ```
 
+### RK4 on short intervals near large timestamps
+
+For short intervals near a large timestamp (for example, a Unix epoch time),
+integrate in elapsed time. Adding a small step to a large floating-point time
+can cause drift or even leave the time unchanged.
+
+This `run_python` example integrates `y′ = s` with `s` measured in seconds
+since `start`:
+
+```python
+from tools_modelling import rk4
+
+start = 1_760_000_000.0
+duration = 0.0001  # known independently of start
+trajectory = rk4(lambda s, y: [s], [0.0], 0.0, duration)
+elapsed, (value,) = trajectory[-1]  # about 0.0001 and 5e-9
+```
+
+Use elapsed time in the derivative and any interpolation too: shift timestamped
+inputs once, rather than adding `start` back at every callback. Keep `start`
+separate and convert to an absolute timestamp only for display if needed.
+If only absolute endpoints are available, use `end - start` as the duration;
+subtracting cannot recover precision already lost when the endpoints were
+stored. Elapsed-time integration still has ordinary numerical error.
+
 ## Repository Structure
 
 ```text
