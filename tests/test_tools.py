@@ -151,6 +151,31 @@ check("bisect sign underflow", tm.bisect(lambda x: 1e-200, -1, 1)["ok"], False)
 check("newton", tm.newton(lambda x: x ** 2 - 2, lambda x: 2 * x, 1.0)["root"], 2 ** 0.5)
 traj = tm.rk4(lambda t, y: [-y[0]], [1.0], 0, 1, n=200)
 check("rk4 exp decay", traj[-1][1][0], 2.718281828 ** -1, 1e-4)
+check("rk4 one-shot slopes keep both variables",
+      tm.rk4(lambda t, y: iter((1, 2)), (2, 3), 0, 1, 2)[-1][1], [3, 5])
+
+# A callback may reuse its output list, but every stage needs its own values.
+buffer = [0.0]
+
+
+def ramp(t, y):
+    buffer[0] = t
+    return buffer
+
+
+check("rk4 snapshots the four slopes", tm.rk4(ramp, 0, 0, 1, 1)[-1][1], [0.5])
+for stage in range(1, 5):
+    for width in (1, 3):
+        rows = [(1, 2)] * 4
+        rows[stage - 1] = iter(range(width))
+        slopes = iter(rows)
+        try:
+            tm.rk4(lambda t, y: next(slopes), [2, 3], 0, 1, 1)
+        except ValueError as exc:
+            rejected = f"k{stage}" in str(exc)
+        else:
+            rejected = False
+        check(f"rk4 rejects length {width} at k{stage}", rejected, True)
 
 print("\nStats")
 d = tm.describe([2, 4, 4, 4, 5, 5, 7, 9])
