@@ -41,6 +41,27 @@ python tests/check_no_scipy.py
 python tests/check_secrets.py
 ```
 
+### RK4：在大时间戳附近积分短区间
+
+在大时间戳（例如 Unix 时间戳）附近积分很短的区间时，请使用相对起点的经过时间。
+浮点数每次把很小的步长加到大时间戳上，可能累积偏差，甚至完全不推进时间。
+
+在 `run_python` 中，令 `s` 为自 `start` 起经过的秒数，积分 `y′ = s`：
+
+```python
+from tools_modelling import rk4
+
+start = 1_760_000_000.0
+duration = 0.0001  # 独立已知的时长
+trajectory = rk4(lambda s, y: [s], [0.0], 0.0, duration)
+elapsed, (value,) = trajectory[-1]  # 约为 0.0001 和 5e-9
+```
+
+导数函数和插值也使用经过时间：先将带时间戳的输入平移一次，不要在每次回调时把
+`start` 加回去。起点单独保留，需要展示时再换回绝对时间。如果只有两个绝对端点，
+则用 `end - start` 作为时长；相减无法找回端点存储时已舍入的精度。
+使用经过时间并不能消除一般的数值误差。
+
 ## 许可证
 
 本项目基于 [MIT License](LICENSE) 开源。
