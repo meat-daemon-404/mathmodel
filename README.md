@@ -35,10 +35,9 @@ git clone https://github.com/meat-daemon-404/mathmodel.git
 cd mathmodel
 python -m pip install -e .
 
-# Run the complete verification gate
-python -m unittest discover -s tests -p "test_*.py"
-python tests/check_no_scipy.py
-python tests/check_secrets.py
+# Install optional dependencies and run the local verification runner
+python -m pip install -e ".[full]"
+python tests/run_all.py
 ```
 
 ### RK4 on short intervals near large timestamps
