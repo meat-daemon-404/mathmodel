@@ -35,10 +35,9 @@ git clone https://github.com/meat-daemon-404/mathmodel.git
 cd mathmodel
 python -m pip install -e .
 
-# 运行全套契约、工具与安全门禁测试
-python -m unittest discover -s tests -p "test_*.py"
-python tests/check_no_scipy.py
-python tests/check_secrets.py
+# 安装可选依赖并运行本地完整验证脚本
+python -m pip install -e ".[full]"
+python tests/run_all.py
 ```
 
 ### RK4：在大时间戳附近积分短区间
