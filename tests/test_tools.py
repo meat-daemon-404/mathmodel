@@ -151,6 +151,12 @@ check("bisect sign underflow", tm.bisect(lambda x: 1e-200, -1, 1)["ok"], False)
 check("newton", tm.newton(lambda x: x ** 2 - 2, lambda x: 2 * x, 1.0)["root"], 2 ** 0.5)
 traj = tm.rk4(lambda t, y: [-y[0]], [1.0], 0, 1, n=200)
 check("rk4 exp decay", traj[-1][1][0], 2.718281828 ** -1, 1e-4)
+# A short elapsed interval keeps the intermediate time stages distinct.
+# For y'=2*s/duration**2 the exact solution is y=(s/duration)**2.
+duration = 2 ** -10
+short_traj = tm.rk4(lambda s, y: [2 * s / duration**2], 0, 0, duration, n=4)
+check("rk4 short elapsed interval", short_traj,
+      [(i * duration / 4, [(i / 4) ** 2]) for i in range(5)], 0)
 check("rk4 one-shot slopes keep both variables",
       tm.rk4(lambda t, y: iter((1, 2)), (2, 3), 0, 1, 2)[-1][1], [3, 5])
 
