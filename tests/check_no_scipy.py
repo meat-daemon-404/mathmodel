@@ -91,6 +91,8 @@ with tempfile.TemporaryDirectory() as temp:
          and not os.path.exists(path))
 
 want("describe works stdlib-only", tm.describe([1, 2, 3, 4])["iqr"] == 1.5)
+want("describe missing native observations in one-shot input",
+     tm.describe(iter([1, None, float("nan"), 3])) == tm.describe([1, 3]))
 partial = tm.sensitivity(lambda p: 100 if p < 1 else None, 1.0)
 want("sensitivity does not certify incomplete stdlib samples",
      partial["robust"] is False and partial["spread"] == 0)
