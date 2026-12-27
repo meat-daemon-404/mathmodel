@@ -10,6 +10,7 @@ Run directly (assumes scipy/matplotlib are absent):
 """
 from __future__ import annotations
 
+import math
 import os
 import sys
 import tempfile
@@ -105,6 +106,31 @@ mixed_extremes = tm.sensitivity(lambda p: 10**400 if p == 1 else 1.0, 1.0)
 want("sensitivity mixed out-of-range subtraction cannot certify robustness",
      mixed_extremes["robust"] is False and mixed_extremes["spread"] is None
      and all("error" not in row for row in mixed_extremes["rows"]))
+
+# For overflow/underflow fallback only, preserve the strict mathematical
+# boundary rather than comparing rounded, normalised floating-point ratios.
+def robustness(values):
+    return tm.sensitivity(lambda i: values[i], 1, range(len(values)))["robust"]
+
+huge = 10**400
+for shift, expected in ((-1, True), (0, False), (1, False)):
+    want(f"sensitivity huge integer boundary {shift:+d}",
+         robustness([9 * huge, 11 * huge + shift]) is expected)
+scale = math.ldexp(1.0, 1020)
+lo, hi = 9 * scale, 11 * scale
+for label, value, expected in (("below", math.nextafter(hi, -math.inf), True),
+                               ("equal", hi, False),
+                               ("above", math.nextafter(hi, math.inf), False)):
+    want(f"sensitivity overflowed float sum strict boundary {label}",
+         robustness([lo, value]) is expected)
+for shift, expected in ((-1, False), (0, False), (1, True)):
+    want(f"sensitivity mixed int/float overflow boundary {shift:+d}",
+         robustness([int(lo) + shift, hi]) is expected)
+tiny = math.nextafter(0.0, 1.0)
+want("sensitivity underflowed positive constant remains robust",
+     robustness([tiny, tiny]))
+want("sensitivity underflowed varying tiny samples are not robust",
+     robustness([tiny, 2 * tiny]) is False)
 
 want("rk4 works stdlib-only", abs(tm.rk4(lambda t, y: [-y[0]], [1.0], 0, 1, 100)[-1][1][0] - 0.3678794) < 1e-4)
 
