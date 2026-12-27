@@ -664,7 +664,8 @@ def sensitivity(base, param, deltas=(0.9, 0.95, 1.0, 1.05, 1.1)):
 
 # ---------------- plotting: PNG when matplotlib exists, ASCII always ----------------
 
-def ascii_plot(xs, ys, width=64, height=16, title="", marker="#"):
+def ascii_plot(xs, ys, width=64, height=16, title="", marker="#", *,
+               _finite_labels=False):
     """Terminal chart. Exists because a competition VM often has no matplotlib,
     and a figure in the report is not optional either way."""
     pts = [(x, y) for x, y in zip(xs, ys) if x is not None and y is not None]
@@ -672,6 +673,11 @@ def ascii_plot(xs, ys, width=64, height=16, title="", marker="#"):
         return "[ascii_plot] need at least two points"
     x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
     y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+    # The new numeric path must not report distinct observations on an
+    # axis whose endpoints collapse at the renderer's display precision.
+    if _finite_labels and any(a != b and f"{a:.3g}" == f"{b:.3g}"
+                              for a, b in ((x0, x1), (y0, y1))):
+        raise ValueError("ASCII axis endpoints must be distinguishable")
     if x1 == x0:
         x1 = x0 + 1
     if y1 == y0:
@@ -682,12 +688,42 @@ def ascii_plot(xs, ys, width=64, height=16, title="", marker="#"):
         row = int(round((y1 - y) / (y1 - y0) * (height - 1)))
         grid[row][col] = marker
     lines = ([title] if title else [])
+    if _finite_labels:
+        # A fixed number of exact label checks only on the new numeric path.
+        # Keep the existing renderer, including its display precision, rather
+        # than accepting a misleading label after cancellation or overflow.
+        from fractions import Fraction
+        exact_high = Fraction(y1)
+        exact_span = exact_high - Fraction(y0)
     for i, row in enumerate(grid):
-        label = f"{y1 - i * (y1 - y0) / (height - 1):>9.3g} |"
+        value = y1 - i * (y1 - y0) / (height - 1)
+        if _finite_labels:
+            if not math.isfinite(value):
+                raise ValueError("ASCII axis labels must be finite")
+            if len(f"{value:.3g}") > 9:
+                raise ValueError("ASCII axis label exceeds the fixed-width axis")
+            expected = float(exact_high - i * exact_span / (height - 1))
+            if value != expected and f"{value:.3g}" != f"{expected:.3g}":
+                raise ValueError("ASCII axis label lost precision")
+        label = f"{value:>9.3g} |"
         lines.append(label + "".join(row))
     lines.append(" " * 10 + "+" + "-" * width)
     lines.append(" " * 11 + f"{x0:<{width // 2}.3g}{x1:>{width - width // 2}.3g}")
     return "\n".join(lines)
+
+
+def _native_plot_number(value):
+    """Lossless conversion for numeric samples newly supported by plot()."""
+    if value is None:
+        return None
+    if isinstance(value, Integral):
+        return int(value)
+    if isinstance(value, Real):
+        native = float(value)
+        ratio = getattr(value, "as_integer_ratio", None)
+        if math.isfinite(native) and ratio and ratio() == native.as_integer_ratio():
+            return native
+    raise ValueError("numeric observation is not losslessly representable")
 
 
 def plot(xs, ys, path="out/fig.png", title="", xlabel="x", ylabel="y", kind="line"):
@@ -738,9 +774,30 @@ def plot(xs, ys, path="out/fig.png", title="", xlabel="x", ylabel="y", kind="lin
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
     fig.savefig(path)
     plt.close(fig)
-    values = (ys if category_labels or all(isinstance(v, (int, float)) for v in ys)
-              else range(len(ys)))
-    return {"ok": True, "path": path, "ascii": render_ascii(values, title)}
+    if category_labels or all(isinstance(v, (int, float)) for v in ys):
+        chart = render_ascii(ys, title)
+    elif all(isinstance(v, Real) for v in ys):
+        # NumPy integers and narrow floats are numeric observations, not
+        # category indices. Convert both axes losslessly before computing
+        # coordinates to avoid narrow-dtype arithmetic overflow.
+        try:
+            coords = map(_native_plot_number, xs)
+            if kind == "bar":
+                # Numeric bars are positioned at indices in the PNG. Do not
+                # present a different x domain in this new numeric summary.
+                indices = range(len(ys))
+                if any(x != i for x, i in zip(coords, indices, strict=True)):
+                    raise ValueError("ASCII bar coordinates differ from PNG")
+                coords = indices
+            chart = ascii_plot(coords, map(_native_plot_number, ys),
+                               title=title, _finite_labels=True)
+        except (ArithmeticError, ValueError, TypeError):
+            # The PNG has already been written. Do not substitute fabricated
+            # ordinal values for an unrepresentable numerical sample.
+            chart = "[ascii_plot] numeric observations outside supported ASCII range"
+    else:
+        chart = render_ascii(range(len(ys)), title)
+    return {"ok": True, "path": path, "ascii": chart}
 
 
 def feval(expr, **vars):

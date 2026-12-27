@@ -360,5 +360,70 @@ with tempfile.TemporaryDirectory() as temp:
           tm.ascii_plot(range(3), values, title="Counts")
           + '\nCategories by x index: ["Région A", "Group B", "Région A"]')
 
+# Scientific arrays must be plotted as the actual observations in the text
+# summary, too. The PNG remains the same as for equivalent native samples.
+with tempfile.TemporaryDirectory() as temp:
+    from pathlib import Path
+    native_x, native_y = [0, 1, 2], [8, 21, 14]
+    for kind in ("line", "scatter", "bar"):
+        path = os.path.join(temp, f"{kind}-native.png")
+        native_result = tm.plot(native_x, native_y, path=path, title="Counts", kind=kind)
+        for dtype in (np.int8, np.int64, np.uint64, np.float16, np.float32):
+            typed_path = os.path.join(temp, f"{kind}-{dtype.__name__}.png")
+            typed_result = tm.plot(native_x, np.array(native_y, dtype=dtype),
+                                   path=typed_path, title="Counts", kind=kind)
+            check(f"{kind} {dtype.__name__} ASCII matches native observations",
+                  typed_result["ascii"], native_result["ascii"])
+            check(f"{kind} {dtype.__name__} PNG matches native observations",
+                  typed_result["ok"] and Path(typed_path).read_bytes() == Path(path).read_bytes(),
+                  True)
+        values = np.array([-0., 3., 2.], dtype=np.float32)
+        result = tm.plot([0., 1., 2.], values, path=os.path.join(temp, "signed-zero.png"),
+                         kind=kind)
+        check(f"{kind} canonical float x positions and signed zero",
+              result["ascii"], tm.ascii_plot([0., 1., 2.], values.tolist()))
+    # Promoting both axes avoids fixed-width NumPy subtraction overflow.
+    for kind in ("line", "scatter"):
+        xs = np.array([-128, 0, 127], dtype=np.int8)
+        ys = np.array([-120, 100, 120], dtype=np.int8)
+        result = tm.plot(xs, ys, path=os.path.join(temp, "narrow.png"), kind=kind)
+        check(f"{kind} narrow signed coordinate range",
+              result["ascii"], tm.ascii_plot(xs.tolist(), ys.tolist()))
+        xs = np.array([-60000, 1, 60000], dtype=np.float16)
+        ys = np.array([60000, -60000, 100], dtype=np.float16)
+        result = tm.plot(xs, ys, path=os.path.join(temp, "narrow.png"), kind=kind)
+        check(f"{kind} narrow float coordinate range",
+              result["ascii"], tm.ascii_plot(xs.tolist(), ys.tolist()))
+    # Do not return a plausible but fabricated chart if a numeric sample
+    # cannot be represented faithfully by the current ASCII renderer.
+    unavailable = "[ascii_plot] numeric observations outside supported ASCII range"
+    from fractions import Fraction
+    for label, xs, ys, kind in (
+        ("nonfinite", native_x, np.array([1, np.nan, 3], dtype=np.float32), "line"),
+        ("nonlossless", native_x, [Fraction(1, 3), Fraction(1, 2), Fraction(2, 3)], "line"),
+        ("constant huge", native_x, np.array([1e25] * 3, dtype=np.float32), "line"),
+        ("collapsed y label", native_x, [np.int64(2**63 - i) for i in (5, 4, 1)], "line"),
+        ("lower axis lost", native_x, np.array([1, 1e30, 10], dtype=np.float32), "scatter"),
+        ("label too wide", native_x, [Fraction(-2**400), Fraction(0), Fraction(2**400)], "line"),
+        ("intermediate label cancellation", native_x,
+         [Fraction(-2 * 8750886544757.01), Fraction(0), Fraction(8750886544757.01)], "line"),
+        ("bar x mismatch", [0, 10, 20], np.array(native_y, dtype=np.int64), "bar"),
+        ("incomplete bar x", [0, 1], np.array(native_y, dtype=np.int64), "bar"),
+    ):
+        path = os.path.join(temp, "unavailable.png")
+        result = tm.plot(xs, ys, path=path, kind=kind)
+        check(f"{label} preserves the PNG, refuses an inaccurate ASCII summary",
+              (result["ok"], os.path.isfile(path), result["ascii"]),
+              (True, True, unavailable))
+    # Extended precision varies by platform; only lossless values are
+    # accepted, without replacing unlike values with indices.
+    for text_values in (["0.25", "0.5", "2.75"], ["0.1", "1.2", "1.4"]):
+        ys = np.array(text_values, dtype=np.longdouble)
+        exact = all(v.as_integer_ratio() == float(v).as_integer_ratio() for v in ys)
+        expected = tm.ascii_plot(native_x, list(map(float, ys))) if exact else unavailable
+        result = tm.plot(native_x, ys, path=os.path.join(temp, "wide.png"))
+        check("extended float conversion is lossless or explicitly unavailable",
+              result["ascii"], expected)
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
