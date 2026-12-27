@@ -235,6 +235,54 @@ check("infeasible LP reported", tm.solve_lp_max([1, 1], [[1, 1]], [-5])["ok"], F
 print("\nSensitivity + plotting")
 sens = tm.sensitivity(lambda k: 100 * k ** 0.5, 1.0)
 check("sensitivity rows", len(sens["rows"]), 5)
+check("sensitivity all ordinary samples remain robust", sens["robust"], True)
+
+
+def unavailable(p):
+    if p >= 1:
+        raise ValueError("synthetic sample failed")
+    return 100.0
+
+
+partial = tm.sensitivity(unavailable, 1.0)
+check("sensitivity partial coverage never proves robustness", partial["robust"], False)
+check("sensitivity retains spread of successful samples", partial["spread"], 0.0)
+check("sensitivity retains callback diagnostics", sum("error" in r for r in partial["rows"]), 3)
+for invalid in (None, "not numeric", [1], float("nan"), float("inf"), -float("inf")):
+    result = tm.sensitivity(lambda p: invalid if p == 1 else 100.0, 1.0)
+    row = result["rows"][2]
+    check(f"sensitivity invalid sample {invalid!r}",
+          (result["robust"] is False, result["spread"] == 0, row["value"] is None,
+           bool(row.get("error"))), (True, True, True, True))
+
+# A finite positive mean may exceed float range only in the intermediate
+# sum. In that case the dimensionless spread test must still distinguish
+# genuine stability from large changes.
+check("sensitivity huge varying values not robust",
+      tm.sensitivity(lambda p: 1e308 if p < 1 else 1.6e308, 1.0)["robust"], False)
+check("sensitivity huge stable values robust",
+      tm.sensitivity(lambda p: 1e308, 1.0)["robust"], True)
+check("sensitivity smallest positive constant is stable",
+      tm.sensitivity(lambda p: float.fromhex("0x0.0000000000001p-1022"), 1.0)["robust"], True)
+check("sensitivity arbitrary-size integer constant stays stable",
+      tm.sensitivity(lambda p: 10**400, 1.0)["robust"], True)
+check("sensitivity strict twenty-percent boundary",
+      tm.sensitivity(lambda p: p, 1.0, (9, 11))["robust"], False)
+check("sensitivity one observation cannot certify robustness",
+      tm.sensitivity(lambda p: 100, 1.0, (1.0,))["robust"], False)
+check("sensitivity no observations cannot certify robustness",
+      tm.sensitivity(lambda p: 100, 1.0, ())["robust"], False)
+check("sensitivity nonpositive values not robust",
+      tm.sensitivity(lambda p: -100.0, 1.0)["robust"], False)
+
+# Real scalar types returned by NumPy callbacks are valid metrics, too.
+import numpy as np
+numpy_result = tm.sensitivity(lambda p: np.float32(round(p) + 99), 1.0)
+check("sensitivity NumPy float32 metric is retained",
+      (numpy_result["robust"], numpy_result["spread"]), (True, 0.0))
+wide_int = tm.sensitivity(lambda p: np.int64(9_000_000_000_000_000_000), 1.0)
+check("sensitivity NumPy integer sum does not overflow",
+      (wide_int["robust"], wide_int["spread"]), (True, 0))
 p = tm.plot([0, 1, 2, 3], [0, 1, 4, 9], path=os.path.join(OUT_DIR, "fig.png"))
 check("plot wrote a real png", os.path.exists(os.path.join(OUT_DIR, "fig.png")), True)
 check("plot returned ascii fallback", bool(p["ascii"]), True)

@@ -12,7 +12,7 @@ import math
 import os
 import statistics
 from itertools import islice
-from numbers import Real
+from numbers import Integral, Real
 
 
 # ---------------- linear / integer programming ----------------
@@ -544,19 +544,55 @@ def shadow_price_analysis(profit, A, b, row, delta, bounds=None, sweep=25):
 
 
 def sensitivity(base, param, deltas=(0.9, 0.95, 1.0, 1.05, 1.1)):
-    """弹性表：判分最爱问「你这个结论稳不稳」。base 需返回单一标量指标。"""
-    rows = []
+    """弹性表：base 需返回可无损转换为 int/float 的单一有限实数指标。
+
+    spread 仅统计成功的有限样本；混合数值超出原生计算范围时为 None。
+    robust 要求每个扰动点都成功，样本至少两个且全部为正值，
+    再按原来的 20% 阈值判断。
+    """
+    rows, vals = [], []
     for d in deltas:
+        point = param * d
         try:
-            rows.append({"delta": d, "param": param * d, "value": base(param * d)})
+            value = base(point)
+            if not isinstance(value, Real) or not -math.inf < value < math.inf:
+                raise ValueError("expected a finite real scalar")
+            # Use native unbounded ints for fixed-width NumPy integer scalars.
+            # Promote other scalar types only when their value is preserved.
+            # Mixing arbitrary-precision numbers with native floats can raise
+            # outside the per-sample error handling or round away precision.
+            metric = int(value) if isinstance(value, Integral) else value
+            if type(metric) not in (int, float):
+                native = float(metric)
+                if native != metric or not math.isfinite(native):
+                    raise ValueError("expected a scalar exactly representable as int or float")
+                metric = native
+            vals.append(metric)
+            rows.append({"delta": d, "param": point, "value": value})
         except Exception as e:
-            rows.append({"delta": d, "param": param * d,
-                         "value": None, "error": f"{type(e).__name__}: {e}"})
-    vals = [r["value"] for r in rows if isinstance(r["value"], (int, float))]
-    spread = (max(vals) - min(vals)) if len(vals) >= 2 else None
-    return {"rows": rows, "spread": spread,
-            "robust": (spread is not None and min(vals) > 0
-                       and abs(spread) < 0.2 * abs(sum(vals) / len(vals)))}
+            rows.append({"delta": d, "param": point, "value": None,
+                         "error": f"{type(e).__name__}: {e}"})
+    try:
+        spread = (max(vals) - min(vals)) if len(vals) >= 2 else None
+    except OverflowError:
+        # Native int/float subtraction can fail when the int is beyond
+        # float range. Keep the rows but never certify an unavailable spread.
+        spread = None
+    robust = False
+    if spread is not None and len(vals) == len(rows) and min(vals) > 0:
+        # Keep the ordinary strict threshold test. If summation or conversion
+        # overflows or the threshold underflows, use dimensionless quantities.
+        try:
+            threshold = 0.2 * (sum(vals) / len(vals))
+        except (OverflowError, FloatingPointError):
+            threshold = math.inf
+        if 0 < threshold < math.inf:
+            robust = spread < threshold
+        else:
+            scale = max(vals)
+            relative_mean = statistics.fmean(v / scale for v in vals)
+            robust = spread / scale < 0.2 * relative_mean
+    return {"rows": rows, "spread": spread, "robust": bool(robust)}
 
 
 # ---------------- plotting: PNG when matplotlib exists, ASCII always ----------------
