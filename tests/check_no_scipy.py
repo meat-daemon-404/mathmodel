@@ -90,6 +90,22 @@ with tempfile.TemporaryDirectory() as temp:
          and not os.path.exists(path))
 
 want("describe works stdlib-only", tm.describe([1, 2, 3, 4])["iqr"] == 1.5)
+partial = tm.sensitivity(lambda p: 100 if p < 1 else None, 1.0)
+want("sensitivity does not certify incomplete stdlib samples",
+     partial["robust"] is False and partial["spread"] == 0)
+# Unsupported arbitrary-precision Real callbacks must be reported as
+# unavailable rather than inducing an exception during mixed arithmetic.
+from fractions import Fraction
+for unavailable_real in (Fraction(10**400), Fraction(1, 3)):
+    partial = tm.sensitivity(lambda p: unavailable_real if p == 1 else 1.0, 1.0)
+    want(f"sensitivity refuses nonrepresentable scalar ({type(unavailable_real).__name__})",
+         partial["robust"] is False and partial["spread"] == 0
+         and partial["rows"][2]["value"] is None and bool(partial["rows"][2].get("error")))
+mixed_extremes = tm.sensitivity(lambda p: 10**400 if p == 1 else 1.0, 1.0)
+want("sensitivity mixed out-of-range subtraction cannot certify robustness",
+     mixed_extremes["robust"] is False and mixed_extremes["spread"] is None
+     and all("error" not in row for row in mixed_extremes["rows"]))
+
 want("rk4 works stdlib-only", abs(tm.rk4(lambda t, y: [-y[0]], [1.0], 0, 1, 100)[-1][1][0] - 0.3678794) < 1e-4)
 
 print(f"\n{'PASS' if not fails else 'FAIL'}: {len(fails)} problem(s)")

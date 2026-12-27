@@ -88,6 +88,15 @@ try:
               "print(tm.solve_lp_max([3,4],[[2,1],[1,3],[1,1]],[100,90,60])['max_objective'])")
     (ok if out.strip() == "190.0" else bad)(f"solve via MCP -> {out[:60]}")
 
+    out = run("import json; print(json.dumps(tm.sensitivity(lambda p: 100 if p < 1 else None, 1)))")
+    try:
+        sensitivity = json.loads(out)
+        (ok if sensitivity["robust"] is False and sensitivity["spread"] == 0
+            and sum("error" in row for row in sensitivity["rows"]) == 3 else bad)(
+                "incomplete sensitivity never certifies robustness via MCP")
+    except (ValueError, KeyError, TypeError):
+        bad("invalid sensitivity result via MCP: " + out[:100])
+
     # the persistent namespace is the design; if this fails, multi-step work fails
     run("shared = 61")
     out = run("print(shared * 2)")
