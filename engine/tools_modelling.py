@@ -581,17 +581,22 @@ def sensitivity(base, param, deltas=(0.9, 0.95, 1.0, 1.05, 1.1)):
     robust = False
     if spread is not None and len(vals) == len(rows) and min(vals) > 0:
         # Keep the ordinary strict threshold test. If summation or conversion
-        # overflows or the threshold underflows, use dimensionless quantities.
+        # overflows or the threshold underflows, compare the same inequality
+        # exactly: 5 * count * (max - min) < sum. Floating-point rescaling can
+        # round the strict boundary to the wrong side.
         try:
             threshold = 0.2 * (sum(vals) / len(vals))
         except (OverflowError, FloatingPointError):
             threshold = math.inf
         if 0 < threshold < math.inf:
             robust = spread < threshold
+        elif all(isinstance(v, int) for v in vals):
+            robust = 5 * len(vals) * spread < sum(vals)
         else:
-            scale = max(vals)
-            relative_mean = statistics.fmean(v / scale for v in vals)
-            robust = spread / scale < 0.2 * relative_mean
+            from fractions import Fraction
+
+            exact_spread = Fraction(max(vals)) - Fraction(min(vals))
+            robust = 5 * len(vals) * exact_spread < sum(Fraction(v) for v in vals)
     return {"rows": rows, "spread": spread, "robust": bool(robust)}
 
 
