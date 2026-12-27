@@ -229,6 +229,69 @@ check("perfect Pearson t remains infinite",
 
 print("\nDegenerate inputs must degrade, not crash")
 check("describe empty", tm.describe([])["n"], 0)
+
+# A NumPy integer observation has the same exact value as a Python int.
+# Filtering missing observations must also work for non-native floating NaNs.
+import numpy as np
+for dtype in (np.int8, np.int64, np.uint64):
+    sample = np.array([2, 4, 6, 8], dtype=dtype)
+    check(f"describe NumPy {dtype.__name__} matches native integers",
+          tm.describe(sample), tm.describe([2, 4, 6, 8]))
+for dtype in (np.float16, np.float32, np.float64, np.longdouble):
+    sample = [dtype(2), dtype("nan"), None, dtype(4), dtype(6)]
+    # float64 already followed the old native-float NaN filter; the newly
+    # supported non-native dtype path instead uses losslessly promoted values.
+    expected = [sample[0], sample[3], sample[4]] if isinstance(sample[1], float) else [float(sample[i]) for i in (0, 3, 4)]
+    check(f"describe ignores {dtype.__name__} NaNs in one-shot input",
+          tm.describe(iter(sample)), tm.describe(expected))
+    check(f"describe all-missing {dtype.__name__} preserves empty result",
+          tm.describe([dtype("nan"), None]), {"label": "", "n": 0})
+
+check("describe wholly integral observations with non-native missing value",
+      tm.describe([np.int64(7), np.float16("nan"), True]), tm.describe([7, True]))
+
+# Do not widen the old mixed NumPy integer/float domain by promoting just
+# the integer. Weak scalar coercion can otherwise report nonsensical extrema
+# or overflow an ordinary finite sample's quantiles.
+for sample in (
+    [np.int16(22000), np.float16(1)],
+    [np.int64(2**63 - 1), np.float16(1)],
+    [np.uint64(2**64 - 1), np.float64(2**64)],
+    [np.float16("nan"), np.int64(7), np.float16(3)],
+):
+    try:
+        tm.describe(sample)
+    except (TypeError, ValueError, AttributeError, OverflowError):
+        refused = True
+    else:
+        refused = False
+    check("describe unverified mixed NumPy sample stays unsupported", refused, True)
+
+# A new homogeneous missing-value sample must compute its statistics from
+# exactly representable native values, avoiding fixed-width skew/quantile
+# overflows and underflows, rather than just checking the final numbers.
+for sample in (
+    [np.float16("nan"), np.float16(1), np.float16(22000)],
+    [np.float16("nan"), np.float16(50000), np.float16(60000)],
+    [np.float32("nan"), np.float32(1e38), np.float32(2e38)],
+    [np.float32("nan"), np.float32(1e20), np.float32(2e20), np.float32(4e20)],
+    [np.float32("nan"), np.float32(1e-25), np.float32(2e-25), np.float32(4e-25)],
+):
+    check("describe newly filtered narrow dtype uses the lossless native statistics",
+          tm.describe(sample), tm.describe([float(v) for v in sample[1:]]))
+
+# longdouble can be identical to float64 on some systems. When it has extra
+# precision, a newly filtered observation may not be silently downcast.
+extended = np.longdouble("0.1")
+if extended.as_integer_ratio() != float(extended).as_integer_ratio() and not isinstance(extended, float):
+    try:
+        tm.describe([np.longdouble("nan"), extended])
+    except ValueError as exc:
+        refused = "losslessly" in str(exc)
+    else:
+        refused = False
+    check("describe refuses lossy normalization of extended precision", refused, True)
+
 check("ols no variance", tm.ols([1, 1, 1], [1, 2, 3])["ok"], False)
 check("infeasible LP reported", tm.solve_lp_max([1, 1], [[1, 1]], [-5])["ok"], False)
 
@@ -276,7 +339,6 @@ check("sensitivity nonpositive values not robust",
       tm.sensitivity(lambda p: -100.0, 1.0)["robust"], False)
 
 # Real scalar types returned by NumPy callbacks are valid metrics, too.
-import numpy as np
 numpy_result = tm.sensitivity(lambda p: np.float32(round(p) + 99), 1.0)
 check("sensitivity NumPy float32 metric is retained",
       (numpy_result["robust"], numpy_result["spread"]), (True, 0.0))

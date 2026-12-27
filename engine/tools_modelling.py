@@ -362,7 +362,66 @@ def rk4(f, y0, t0, t1, n=1000):
 # ---------------- stats the judges actually check ----------------
 
 def describe(xs, label=""):
-    xs = [x for x in xs if x is not None and not (isinstance(x, float) and math.isnan(x))]
+    """Summarize observations; omit missing values in supported numeric samples."""
+    sample = []
+    special = False
+    for x in xs:
+        kind = type(x)
+        # Keep native numeric inputs on the ordinary hot path.
+        if kind is float:
+            if x != x:
+                continue
+        elif kind is int:
+            pass
+        elif x is None:
+            continue
+        elif isinstance(x, float):
+            if math.isnan(x):
+                continue
+        elif isinstance(x, int):
+            pass
+        elif isinstance(x, Integral) or (isinstance(x, Real) and x != x):
+            # Keep original types until the remaining sample is classified.
+            special = True
+        sample.append(x)
+
+    normalized = False
+    if special:
+        clean = [
+            x for x in sample
+            if isinstance(x, (int, float, Integral)) or not (isinstance(x, Real) and x != x)
+        ]
+        if all(isinstance(x, Integral) for x in clean):
+            # statistics.stdev expects native integer arithmetic. Restrict
+            # lossless promotion to wholly integral samples; promoting just
+            # one member of a mixed NumPy sample can distort comparisons and
+            # cause fixed-width floating overflow in median or quantiles.
+            sample = [x if isinstance(x, int) else int(x) for x in clean]
+            normalized = True
+        elif len(clean) != len(sample):
+            if all(type(x) in (int, float, bool) for x in clean):
+                sample = clean
+                normalized = True
+            elif isinstance(clean[0], Real) and all(type(x) is type(clean[0]) for x in clean):
+                # A previously unsupported floating sample containing NaN
+                # may overflow or underflow in its narrow dtype. Only use the
+                # existing native arithmetic if every retained value converts
+                # exactly; never round an extended-precision observation.
+                try:
+                    native = [float(x) for x in clean]
+                    exact = all(
+                        math.isfinite(v) and v.as_integer_ratio() == x.as_integer_ratio()
+                        for x, v in zip(clean, native)
+                    )
+                except (AttributeError, TypeError, ValueError, OverflowError):
+                    exact = False
+                if not exact:
+                    raise ValueError("missing-observation sample cannot be represented losslessly as native floats")
+                sample = native
+                normalized = True
+        # Otherwise keep the legacy mixed-type behavior, rather than
+        # widening the accepted domain of an unverified combination.
+    xs = sample
     n = len(xs)
     if n == 0:
         return {"label": label, "n": 0}
@@ -383,6 +442,9 @@ def describe(xs, label=""):
         out.update(q1=q[0], q3=q[2], iqr=q[2] - q[0], quantile_method="inclusive")
     if n >= 3:
         out["skew"] = _skew(xs)
+    if normalized and any(k != "label" and isinstance(v, Real) and not -math.inf < v < math.inf
+                          for k, v in out.items()):
+        raise ValueError("descriptive statistics exceed the supported numeric range")
     return out
 
 
