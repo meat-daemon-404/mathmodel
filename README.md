@@ -10,7 +10,7 @@
 
 ## Agent Personas & MCP Tools
 
-### Dual Agent Personas (`plugin.json`)
+### Dual Agent Personas (`.zcode-plugin/plugin.json`)
 - **`mathmodel@mathmodel`**: Full autonomous mathematical-modelling loop for end-to-end problem decomposition, model selection, solver coding, figure rendering, sensitivity analysis, and CUMCM/MCM paper drafting.
 - **`mathmodel@inline`**: Fast inline formula derivation, data table inspection, and single-cell code execution inside the active editor buffer.
 
@@ -69,7 +69,8 @@ stored. Elapsed-time integration still has ordinary numerical error.
 
 ```text
 mathmodel/
-├── plugin.json               # ZCode plugin manifest defining mathmodel@mathmodel & mathmodel@inline
+├── .zcode-plugin/
+│   └── plugin.json           # ZCode plugin manifest defining mathmodel@mathmodel & mathmodel@inline
 ├── pyproject.toml            # Python package metadata (zcode-mathmodel v1.1.0)
 ├── engine/
 │   ├── mcp_server.py         # JSON-RPC / MCP stdio server exposing the 4 modelling tools
