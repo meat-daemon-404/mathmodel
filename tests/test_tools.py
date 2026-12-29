@@ -226,6 +226,8 @@ for stat in (tm.pearson, tm.ols):
 # applies to observations, not to legitimate outputs.
 check("perfect Pearson t remains infinite",
       tm.pearson([1, 2, 3, 4], [2, 4, 6, 8])["t"] == float("inf"), True)
+check("perfect negative Pearson t is negative infinite",
+      tm.pearson([1, 2, 3, 4], [8, 6, 4, 2])["t"] == -float("inf"), True)
 
 print("\nDegenerate inputs must degrade, not crash")
 check("describe empty", tm.describe([])["n"], 0)
