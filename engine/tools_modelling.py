@@ -493,7 +493,7 @@ def pearson(xs, ys):
         return {"ok": False, "why": "zero variance"}
     r = num / den
     if n > 2:
-        t = r * math.sqrt((n - 2) / (1 - r * r)) if abs(r) < 1 else float("inf")
+        t = r * math.sqrt((n - 2) / (1 - r * r)) if abs(r) < 1 else math.copysign(float("inf"), r)
         return {"ok": True, "r": r, "r2": r * r, "t": t, "df": n - 2}
     return {"ok": True, "r": r, "r2": r * r}
 
