@@ -149,6 +149,11 @@ check("bisect cap is not convergence", tm.bisect(lambda x: x*x - 2, 1, 2, iters=
 check("bisect rejects NaN", tm.bisect(lambda x: x if x else float("nan"), -1, 1)["ok"], False)
 check("bisect sign underflow", tm.bisect(lambda x: 1e-200, -1, 1)["ok"], False)
 check("newton", tm.newton(lambda x: x ** 2 - 2, lambda x: 2 * x, 1.0)["root"], 2 ** 0.5)
+last_step = tm.newton(lambda x: x - 1, lambda x: 1, 0.0, iters=1)
+check("newton accepts convergence on final permitted update",
+      last_step, {"ok": True, "root": 1.0, "residual": 0.0, "iters": 1})
+check("newton cap is not convergence",
+      tm.newton(lambda x: x*x - 2, lambda x: 2*x, 1.0, iters=1)["ok"], False)
 traj = tm.rk4(lambda t, y: [-y[0]], [1.0], 0, 1, n=200)
 check("rk4 exp decay", traj[-1][1][0], 2.718281828 ** -1, 1e-4)
 # A short elapsed interval keeps the intermediate time stages distinct.

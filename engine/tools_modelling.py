@@ -298,7 +298,10 @@ def newton(f, df, x0, tol=1e-12, iters=100):
         if d == 0:
             return {"ok": False, "why": "zero derivative"}
         x -= fx / d
-    return {"ok": False, "why": "did not converge", "last": x, "residual": f(x)}
+    fx = f(x)
+    if iters > 0 and abs(fx) < tol:
+        return {"ok": True, "root": x, "residual": fx, "iters": iters}
+    return {"ok": False, "why": "did not converge", "last": x, "residual": fx}
 
 
 def bisect(f, a, b, tol=1e-12, iters=200):
