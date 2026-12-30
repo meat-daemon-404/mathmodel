@@ -522,7 +522,7 @@ def ols(xs, ys):
     ss_res = sum(e * e for e in res)
     r2 = 1 - ss_res / ss_tot if ss_tot else None
     mse = ss_res / (n - 2) if n > 2 else None
-    se_b1 = math.sqrt(mse / sxx) if mse and sxx else None
+    se_b1 = math.sqrt(mse / sxx) if mse is not None else None
     return {"ok": True, "intercept": b0, "slope": b1, "r2": r2,
             "rmse": math.sqrt(ss_res / n), "residuals": res,
             "se_slope": se_b1,

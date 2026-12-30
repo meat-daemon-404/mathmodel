@@ -199,6 +199,10 @@ check("quantile method declared", d["quantile_method"], "inclusive")
 o = tm.ols([1, 2, 3, 4], [2, 4, 6, 8])
 check("ols slope", o["slope"], 2.0)
 check("ols r2", o["r2"], 1.0)
+check("ols exact fit slope standard error", o["se_slope"], 0.0)
+check("ols exact fit t statistic undefined", o["t_slope"], None)
+check("ols two observations slope standard error undefined",
+      tm.ols([1, 2], [2, 4])["se_slope"], None)
 check("pearson", tm.pearson([1, 2, 3], [1, 2, 3])["r"], 1.0)
 
 # A truncated zip combined with full-series means can give plausible but
