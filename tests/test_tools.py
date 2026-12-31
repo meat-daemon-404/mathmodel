@@ -205,6 +205,13 @@ check("ols two observations slope standard error undefined",
       tm.ols([1, 2], [2, 4])["se_slope"], None)
 check("pearson", tm.pearson([1, 2, 3], [1, 2, 3])["r"], 1.0)
 
+# Pearson correlation is invariant under positive rescaling of both samples.
+# Each sum of squares remains finite, but their product can exceed float range.
+for scale in (1e-100, 1e-81, 1e100):
+    result = tm.pearson([-scale, 0, scale], [-scale, scale, 0])
+    check(f"Pearson at scale {scale}", result.get("r"), 0.5)
+
+
 # A truncated zip combined with full-series means can give plausible but
 # invalid coefficients. A one-shot iterator must survive all passes too.
 for stat in (tm.pearson, tm.ols):

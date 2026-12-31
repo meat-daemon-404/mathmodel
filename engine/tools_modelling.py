@@ -11,6 +11,7 @@ import json
 import math
 import os
 import statistics
+import sys
 from itertools import islice
 from numbers import Integral, Real
 
@@ -491,7 +492,12 @@ def pearson(xs, ys):
         return {"ok": False, "why": "x and y observations must be finite"}
     mx, my = statistics.fmean(xs), statistics.fmean(ys)
     num = sum((a - mx) * (b - my) for a, b in zip(xs, ys))
-    den = math.sqrt(sum((a - mx) ** 2 for a in xs) * sum((b - my) ** 2 for b in ys))
+    sxx = sum((a - mx) ** 2 for a in xs)
+    syy = sum((b - my) ** 2 for b in ys)
+    product = sxx * syy
+    # The product may overflow or lose precision in the subnormal range
+    # even when both sums are finite.
+    den = math.sqrt(product) if sys.float_info.min <= product < math.inf else math.sqrt(sxx) * math.sqrt(syy)
     if den == 0:
         return {"ok": False, "why": "zero variance"}
     r = num / den
