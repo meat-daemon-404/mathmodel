@@ -786,7 +786,14 @@ def plot(xs, ys, path="out/fig.png", title="", xlabel="x", ylabel="y", kind="lin
     fig.savefig(path)
     plt.close(fig)
     if category_labels or all(isinstance(v, (int, float)) for v in ys):
-        chart = render_ascii(ys, title)
+        # The numeric bar PNG uses index positions, not arbitrary x values.
+        # Apply the same honesty guard as for scientific-array summaries.
+        if (kind == "bar" and not category_labels and type(xs) in (list, tuple)
+                and all(type(v) in (int, float) for v in xs)
+                and (len(xs) != len(ys) or any(x != i for i, x in enumerate(xs)))):
+            chart = "[ascii_plot] numeric observations outside supported ASCII range"
+        else:
+            chart = render_ascii(ys, title)
     elif all(isinstance(v, Real) for v in ys):
         # NumPy integers and narrow floats are numeric observations, not
         # category indices. Convert both axes losslessly before computing

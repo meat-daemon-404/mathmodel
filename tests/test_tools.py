@@ -433,6 +433,8 @@ with tempfile.TemporaryDirectory() as temp:
         ("label too wide", native_x, [Fraction(-2**400), Fraction(0), Fraction(2**400)], "line"),
         ("intermediate label cancellation", native_x,
          [Fraction(-2 * 8750886544757.01), Fraction(0), Fraction(8750886544757.01)], "line"),
+        ("native bar x mismatch", [0, 10, 20], native_y, "bar"),
+        ("native incomplete bar x", [0, 1], native_y, "bar"),
         ("bar x mismatch", [0, 10, 20], np.array(native_y, dtype=np.int64), "bar"),
         ("incomplete bar x", [0, 1], np.array(native_y, dtype=np.int64), "bar"),
     ):
