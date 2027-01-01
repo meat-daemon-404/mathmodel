@@ -559,7 +559,9 @@ def shadow_price_analysis(profit, A, b, row, delta, bounds=None, sweep=25):
 
     target = b[row] + delta
     realised = obj_at(target)
-    gain = None if realised is None else realised - base["max_objective"]
+    if realised is None:
+        return {"ok": False, "why": "could not solve target rhs; no realised gain available"}
+    gain = realised - base["max_objective"]
 
     # Walk outward until the realised slope departs from the dual price.
     # The value function of an LP is piecewise-linear and concave in the rhs, so

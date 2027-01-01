@@ -139,6 +139,14 @@ sp2 = tm.shadow_price_analysis(PROFIT, A, B, row=0, delta=3)
 check("delta 3 realised", sp2["realised_gain"], 3.0)
 check("delta 3 naive ok", sp2["naive_product_is_wrong"], False)
 
+# A tighter resource bound can make the target infeasible; never certify a gain.
+check("shadow analysis rejects infeasible target",
+      tm.shadow_price_analysis([1], [[1]], [1], row=0, delta=-2)["ok"], False)
+_no_scipy()
+check("simplex shadow analysis rejects infeasible target",
+      tm.shadow_price_analysis([1], [[1]], [1], row=0, delta=-2)["ok"], False)
+_with_scipy()
+
 # ---------------------------------------------------------------- numerics
 print("\nNumerics")
 check("bisect", tm.bisect(lambda x: x ** 2 - 2, 1, 2)["root"], 2 ** 0.5)
