@@ -445,17 +445,18 @@ def describe(xs, label=""):
         q = statistics.quantiles(xs, n=4, method="inclusive")
         out.update(q1=q[0], q3=q[2], iqr=q[2] - q[0], quantile_method="inclusive")
     if n >= 3:
-        out["skew"] = _skew(xs)
+        out["skew"] = _skew(xs, out["sd"])
     if normalized and any(k != "label" and isinstance(v, Real) and not -math.inf < v < math.inf
                           for k, v in out.items()):
         raise ValueError("descriptive statistics exceed the supported numeric range")
     return out
 
 
-def _skew(xs):
+def _skew(xs, s):
     n = len(xs)
     m = statistics.fmean(xs)
-    s = math.sqrt(sum((x - m) ** 2 for x in xs) / (n - 1))
+    # Reuse the sample SD: squaring raw deviations here can overflow or
+    # underflow even when the standard deviation itself is representable.
     if s == 0:
         return 0.0
     return (n / ((n - 1) * (n - 2))) * sum(((x - m) / s) ** 3 for x in xs)

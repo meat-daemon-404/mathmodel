@@ -256,6 +256,15 @@ check("perfect negative Pearson t is negative infinite",
 print("\nDegenerate inputs must degrade, not crash")
 check("describe empty", tm.describe([])["n"], 0)
 
+# Skewness is dimensionless: changing measurement units must not turn a
+# finite asymmetric sample into a symmetric one or cause overflow.
+for scale in (1e-200, 1e200):
+    try:
+        skew = tm.describe([v * scale for v in (1.0, 2.0, 4.0)])["skew"]
+    except OverflowError:
+        skew = None
+    check(f"describe skew invariant at scale {scale}", skew, 0.9352195295828241)
+
 # A NumPy integer observation has the same exact value as a Python int.
 # Filtering missing observations must also work for non-native floating NaNs.
 import numpy as np
